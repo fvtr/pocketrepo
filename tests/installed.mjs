@@ -26,7 +26,7 @@ try {
   await send('Page.navigate', { url });
   console.log('open, ms:', await until(`!!document.querySelector('#side a') && !/opening the repository/.test(document.body.innerText)`, 'open')); await sleep(300); await shot('1-open');
   const first = known ? '#/HEAD/' + known : await js(`(()=>{const a=[...document.querySelectorAll('a')].map(a=>a.getAttribute('href')).filter(h=>/^#\\/[^/]+\\/[^?]+\\.(rs|c|js|cpp|md|toml)$/.test(h||''));return a[0]})()`); console.log('a file:', first);
-  for (const [name, view, want] of [['2-blame', '?blame', 'blame'], ['3-history', '?log', 'log']]) if (first) { await js(`location.hash=${JSON.stringify(first + view)}`); await sleep(150); console.log(name, 'ms:', await until(`!/\\bworking|opening the repository/.test(document.body.innerText)&&document.querySelectorAll('#main *').length>30`, want)); await sleep(1500); await shot(name); }
+  for (const [name, view, want] of [['2-blame', '?blame', '.who div'], ['3-history', '?log', '.row']]) if (first) { await js(`location.hash=${JSON.stringify(first + view)}`); console.log(name, 'there after', await until(`!!document.querySelector('#main ${want}')`, want), 'ms or less'); await sleep(1500); await shot(name); }
   console.log('errors:', said.length ? said : 'none', ' requests besides the file:', asked.filter(u => u.split('#')[0] !== url).length ? asked : 'none');
   if (said.length) bad++;
   await send('Browser.close');
