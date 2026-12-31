@@ -153,6 +153,20 @@ fn feed(dir: &Path, a: &[&str], input: Vec<u8>, mut each: impl FnMut(&mut dyn Bu
     r
 }
 
+/// The ids git finds for these names, in one go.
+fn answers(dir: &Path, names: impl Iterator<Item = String>) -> Result<Vec<Option<String>>, String> {
+    let ask: String = names.map(|n| n + "\n").collect();
+    let mut out = Vec::new();
+    feed(dir, &["cat-file", "--batch-check=%(objectname)"], ask.into_bytes(), |r| {
+        for l in r.lines() {
+            let l = l.map_err(|e| e.to_string())?;
+            out.push(if l.contains(' ') { None } else { Some(l) });
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
 /// A folder of our own that goes away with us.
 struct Temp(PathBuf);
 impl Temp {
@@ -386,26 +400,20 @@ fn work(o: Opt) -> Result<(), String> {
         if !out.status.success() {
             return Err(git_said(&out.stderr));
         }
-        let here = |id: &str| run(&dir, &["cat-file", "-e", &format!("{id}^{{commit}}")]).is_ok();
         // tags that point into the part come along; annotated ones need their object
-        let mut keep = Vec::new();
-        for r in refs {
-            if !r.1.starts_with(b"refs/tags/") {
-                keep.push(r);
-                continue;
+        let tags: Vec<&Ref> = refs.iter().filter(|r| r.1.starts_with(b"refs/tags/")).collect();
+        let peeled = answers(&o.dir, tags.iter().map(|r| format!("{}^{{commit}}", r.0)))?;
+        let here = answers(&dir, peeled.iter().map(|p| p.clone().unwrap_or("0".into())))?;
+        let mut keep: Vec<Ref> = refs.iter().filter(|r| !r.1.starts_with(b"refs/tags/")).cloned().collect();
+        for (i, r) in tags.iter().enumerate() {
+            let (Some(c), Some(_)) = (&peeled[i], &here[i]) else { continue };
+            if *c != r.0 {
+                let obj = run(&o.dir, &["cat-file", "tag", &r.0])?;
+                feed(&dir, &["hash-object", "-t", "tag", "-w", "--stdin"], obj, |r| {
+                    r.read_to_end(&mut Vec::new()).map(|_| ()).map_err(|e| e.to_string())
+                })?;
             }
-            let c = run(&o.dir, &["rev-parse", "-q", "--verify", &format!("{}^{{commit}}", r.0)]).map(text).unwrap_or_default();
-            if !c.is_empty() && here(&c) {
-                if c != r.0 {
-                    let mut obj = Vec::new();
-                    obj.extend(run(&o.dir, &["cat-file", "tag", &r.0])?);
-                    feed(&dir, &["hash-object", "-t", "tag", "-w", "--stdin"], obj, |r| {
-                        let mut s = String::new();
-                        r.read_to_string(&mut s).map(|_| ()).map_err(|e| e.to_string())
-                    })?;
-                }
-                keep.push(r)
-            }
+            keep.insert(1, (*r).clone());
         }
         refs = keep;
         shallow = run(&dir, &["rev-parse", "--is-shallow-repository"]).map(text).unwrap_or_default() == "true";
@@ -415,6 +423,7 @@ fn work(o: Opt) -> Result<(), String> {
     tips.sort_unstable();
     tips.dedup();
     let tips = tips.join("\n") + "\n";
+    let all_tips = tips.clone();
     let empty = refs.is_empty();
 
     if !empty {
@@ -477,7 +486,15 @@ fn work(o: Opt) -> Result<(), String> {
         return Err(format!("could not write {}: {e}", out.display()));
     }
 
-    let commits = if empty { 0 } else { run(&dir, &[&["rev-list", "--count"][..], &refs.iter().filter(|r| !r.1.starts_with(b"refs/tags/") || run(&dir, &["cat-file", "-e", &format!("{}^{{commit}}", r.0)]).is_ok()).map(|r| r.0.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>()[..]].concat()).map(text).unwrap_or_default().parse().unwrap_or(0) };
+    let mut commits = String::from("0");
+    if !empty {
+        // a tag may name a file; rev-list passes over it
+        feed(&dir, &["rev-list", "--count", "--stdin"], all_tips.into_bytes(), |r| {
+            commits.clear();
+            r.read_to_string(&mut commits).map(|_| ()).map_err(|e| e.to_string())
+        })?;
+    }
+    let commits = commits.trim().parse().unwrap_or(0);
     let kind = |p: &[u8]| refs.iter().filter(|r| r.1.starts_with(p)).count();
     say(format!(
         "{}  {}: {}, {}, {}",

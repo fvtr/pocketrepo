@@ -43,7 +43,14 @@ for (const id of commits) {
   });
   const names = l => l.map(s => s.replace(/^\S+ \S+ /, '')).sort().join('\n');
   ok('changed files', names(g) === names(m), id);
-  const gs = new Set(g); for (const x of m) ok('line counts', gs.has(x), id + ' ' + x);
+  const gs = new Set(g); let min;
+  for (const x of m) {
+    ok('line counts', gs.has(x), id + ' ' + x); if (gs.has(x)) continue;
+    // git stops looking for the shortest way when that takes long, unless it is told not to
+    const path = x.replace(/^\S+ \S+ (.* => )?/, '');
+    min ??= u8(git('diff-tree', '-r', '-M', '--minimal', '-z', '--numstat', '--root', '--no-commit-id', ...(p ? [p, id] : [id])));
+    ok('of these, same as git --minimal', min.includes(x.split(' ').slice(0, 2).join('\t') + '\t') && min.includes(path), id + ' ' + x);
+  }
 }
 // every file of HEAD
 const ls = git('ls-tree', '-r', '-z', 'HEAD').split('\0').filter(Boolean).map(l => { const [a, p] = l.split('\t'), [mode, type, id] = a.split(' '); return { mode, type, id, path: u8(p) }; });
