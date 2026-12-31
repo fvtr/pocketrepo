@@ -26,6 +26,11 @@ try {
   const ms = Date.now() - t, r = await f.evaluate(() => ({ ready: +document.documentElement.dataset.ready, tree: document.querySelectorAll('#side a').length, text: document.querySelector('.pad').innerText.slice(0, 90).replace(/\s+/g, ' '), origin: self.origin, set: document.characterSet }));
   console.log(name, way, ms + ' ms', JSON.stringify(r));
 } catch (e) { console.log(name, way, 'FAILED', String(e).split('\n')[0], await f.evaluate(() => document.body.innerText.slice(0, 300)).catch(() => '')); process.exitCode = 1; }
+// from a server the file has to be saved first: the command on top must not be copied alone, it leads to both lines
+if (way === 'http' && !process.exitCode) {
+  await p.locator('#strip button').first().click(); const lines = await p.locator('.sheet pre').allInnerTexts();
+  if (!lines[0]?.startsWith('curl -o ') || !lines[0].endsWith(p.url().split('#')[0]) || !lines[1]?.startsWith('git clone ')) { console.log(name, way, 'FAILED', 'the lines to save and clone it:', lines); process.exitCode = 1; }
+}
 if (shots) await p.screenshot({ path: path.join(shots, `${name}-${way}.png`) });
 if (errors.length) console.log('  errors:', errors.slice(0, 5)); if (loads.length) console.log('  loaded from elsewhere:', loads);
 await b.close(); s && s.close();

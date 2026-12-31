@@ -15,13 +15,18 @@ Cloning into 'ripgrep'...
 No server, no network, no second file. It opens from a USB stick or the Downloads folder, and it is still a
 repository there.
 
+**[This repository as such a file](https://fvtr.github.io/pocketrepo/)**: look around in it, save it, clone it.
+
 ## install
+
+[Download it](https://github.com/fvtr/pocketrepo/releases/latest) for Windows, macOS or Linux, or build it:
 
 ```sh
 cargo install --git https://github.com/fvtr/pocketrepo
 ```
 
-It needs `git` in your `PATH`. The program is about 650 kB and has no dependencies.
+It needs `git` in your `PATH`. The program is about 650 kB and has no dependencies. The downloads aren't signed, so
+Windows and macOS ask before they start it the first time.
 
 ## what the page does
 

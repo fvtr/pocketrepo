@@ -26,6 +26,8 @@
   /* ---- the frame ---- */
   const fileName = (() => { try { const n = decodeURIComponent(last(location.pathname)); return /\.html?$/i.test(n) && location.protocol !== 'about:' ? n : ''; } catch (e) { return ''; } })();
   const title = doc.title || 'repository', q = s => /^[\w./~-]+$/.test(s) ? s : '"' + s.replace(/"/g, '') + '"';
+  /* from a server it has to be saved before git can clone it, so the command alone is no use yet */
+  const onWeb = /^https?:$/.test(location.protocol);
   const file = () => fileName || title + '.html', cloneLine = () => 'git clone ' + q(file()) + ' ' + q(title.replace(/[\/\\:*?"<>|]/g, '-'));
   const strip = h('div', { id: 'strip' }), bar = h('i', { id: 'bar' }), nav = h('nav'), revB = h('button', { id: 'rev', title: 'branches and tags', on: { click: () => pickRev() } }, '...');
   const side = h('div', { id: 'side', role: 'navigation', 'aria-label': 'files' }), main = h('div', { id: 'main', tabIndex: -1 }), pad = h('div', { class: 'pad' });
@@ -393,7 +395,7 @@
   }
   const line = s => h('pre', { tabIndex: 0, title: 'click to copy', on: { click: () => copy(s) } }, s);
   function cloneSheet() {
-    const web = /^https?:$/.test(location.protocol) ? location.href.split('#')[0] : '', n = h('span', {}, '\u2026');
+    const web = onWeb ? location.href.split('#')[0] : '', n = h('span', {}, '\u2026');
     ask('count', {}, null, true).then(x => { n.textContent = many(x, 'commit') + ', '; }).catch(() => {});
     over(h('div', { class: 'sheet' }, h('h2', {}, 'this page is a git repository'), h('p', {}, n, many(meta.objects, 'object') + ', ' + size(meta.whole) + ' in one file. it needs no server and it loads nothing.'),
       meta.shallow ? h('p', {}, 'only a part of the history is in here, so git can not clone it. it is for reading.') : [h('p', {}, web ? 'save it, then clone it like any other repository:' : 'clone it like any other, from the folder it is in:'), web ? line('curl -o ' + q(file()) + ' ' + web) : null, line(cloneLine()), h('p', {}, 'or take what is new in it into a clone you already have:'), line('git pull ' + q(file()) + ' ' + q(meta.head ? nameRef(meta.head) : 'HEAD'))],
@@ -408,7 +410,7 @@
     try { await navigator.clipboard.writeText(s); say('copied'); return; } catch (e) { /* not allowed here */ }
     const x = h('textarea', { css: { position: 'fixed', opacity: 0 } }, s); body.append(x); x.select(); let ok = false; try { ok = doc.execCommand('copy'); } catch (e) { /* no */ } x.remove(); say(ok ? 'copied' : 'could not copy, please select it');
   }
-  function stripText() { strip.replaceChildren(h('span', {}, 'this page is a git repository:'), h('button', { title: meta && meta.shallow ? null : 'copy', on: { click: () => meta.shallow ? cloneSheet() : copy(cloneLine()) } }, meta && meta.shallow ? 'part of the history, for reading only' : cloneLine()), h('button', { class: 'more', on: { click: cloneSheet } }, 'about this file')); }
+  function stripText() { strip.replaceChildren(h('span', {}, 'this page is a git repository:'), h('button', { title: meta && meta.shallow || onWeb ? null : 'copy', on: { click: () => meta.shallow || onWeb ? cloneSheet() : copy(cloneLine()) } }, meta && meta.shallow ? 'part of the history, for reading only' : cloneLine()), h('button', { class: 'more', on: { click: cloneSheet } }, 'about this file')); }
   /*@@*/
 
   /* ---- pictures, pages, downloads ---- */
