@@ -12,7 +12,7 @@ $ git clone ripgrep.html ripgrep
 Cloning into 'ripgrep'...
 ```
 
-No server, no network, no second file. It opens from a mail, a USB stick or the Downloads folder, and it is still a
+No server, no network, no second file. It opens from a USB stick or the Downloads folder, and it is still a
 repository there.
 
 ## install
