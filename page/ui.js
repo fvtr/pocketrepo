@@ -280,17 +280,17 @@
   const refTags = () => { const m = new Map(); for (const [id, n] of meta.peeled) { if (n === 'HEAD') continue; if (!m.has(id)) m.set(id, []); m.get(id).push(n); } return m; };
   const chip = n => h('span', { class: 'ref' + (n === meta.head ? ' head' : '') }, t(nameRef(n)));
   async function logView(c) {
-    const { rev, path } = c.r, tags = refTags(), box = h('div', { class: 'log' }), lanes = path ? null : Lanes(); let gw = 0, skip = 0, end = h('p', { class: 'note' }, '\u2026'), rows = [];
+    const { rev, path } = c.r, tags = refTags(), box = h('div', { class: 'log' }), lanes = path ? null : Lanes(); let skip = 0, end = h('p', { class: 'note' }, '\u2026'), rows = [];
     now.kind = 'log'; now.rows = rows; now.cur = -1;
     const more = async () => {
       const l = await c.wait('log', { rev, path, skip, n: 200 }); if (!c.live()) return;
       const f = doc.createDocumentFragment();
       for (const x of l.commits) {
-        const g = lanes ? lanes(x) : null; if (g && g.w > gw) gw = g.w; const tg = tags.get(x.id) || [];
-        const r = h('div', { class: 'row' }, g || h('span'), h('a', { class: 't', href: make(x.id, '', 'commit') }, tg.slice(0, 4).map(chip), h('bdi', {}, t(x.title) || 'no message')), h('span', { class: 'a' }, t(x.author.name)), path ? h('a', { class: 'id', href: make(sid(x.id), path) }, 'file then') : h('a', { class: 'id', href: make(sid(x.id)), title: 'the files at this commit' }, sid(x.id)), age(x.time, x.author));
+        const g = lanes ? lanes(x) : null; const tg = tags.get(x.id) || [];
+        const r = h('div', { class: 'row', css: { '--gw': (g ? g.w : 0) + 'px' } }, g || h('span'), h('a', { class: 't', href: make(x.id, '', 'commit') }, tg.slice(0, 4).map(chip), h('bdi', {}, t(x.title) || 'no message')), h('span', { class: 'a' }, t(x.author.name)), path ? h('a', { class: 'id', href: make(sid(x.id), path) }, 'file then') : h('a', { class: 'id', href: make(sid(x.id)), title: 'the files at this commit' }, sid(x.id)), age(x.time, x.author));
         rows.push(r); f.append(r);
       }
-      box.append(f); box.style.setProperty('--gw', gw + 'px'); skip += l.commits.length;
+      box.append(f); skip += l.commits.length;
       if (l.more) { if (!end.parentNode) box.after(end); look.observe(end); } else { look.disconnect(); end.textContent = many(skip, 'commit') + (path ? ' changed this' : '') + (meta.shallow ? '. older ones were left out of this file' : ''); if (!end.parentNode) box.after(end); }
     };
     const look = new IntersectionObserver(e => { if (e[0].isIntersecting) { look.unobserve(end); more().catch(() => {}); } }, { root: main, rootMargin: '1200px' });
@@ -422,7 +422,8 @@
   /* builds the page again out of the elements it knows; nothing else gets through */
   function page(text, r) {
     const dir = up(r.path), into = u => { const o = u.startsWith('/') ? [] : dir ? dir.split('/') : []; for (const x of u.split('/')) { if (x === '..') o.pop(); else if (x && x !== '.') { try { o.push(decodeURIComponent(x)); } catch (e) { o.push(x); } } } return o.join('/'); };
-    const src = new DOMParser().parseFromString(Text(Lang().esc).md(text), 'text/html').body, paint = Lang();
+    /* not `.body`: a picture called body would answer to that name */
+    const src = Document.prototype.querySelector.call(new DOMParser().parseFromString(Text(Lang().esc).md(text), 'text/html'), 'body'), paint = Lang();
     const walk = (from, to) => {
       for (const n of from.childNodes) {
         if (n.nodeType === 3) { to.append(t(n.data.replace(/\n/g, '\u0000')).replace(/\u2400/g, '\n')); continue; }
@@ -493,10 +494,10 @@
     const b = new Uint8Array(await (await fetch(location.href)).arrayBuffer()); return [restoreBytes(b), b.length];
   }
   async function begin([r, whole]) {
-    const n = whole || r.length + 1e5; await start();
+    await start();
     /* from here on nothing may run or load that is not ours already */
     doc.head.append(h('meta', { 'http-equiv': 'Content-Security-Policy', content: "default-src 'none';script-src 'none';style-src 'unsafe-inline';img-src blob:;media-src blob:;worker-src 'none';base-uri 'none';form-action 'none'" }));
-    meta = await ask('open', { region: r }); meta.whole = n; meta.peeled = meta.refs.length ? await ask('peeled') : [];
+    meta = await ask('open', { region: r }); meta.whole = whole || r.length + meta.page; meta.peeled = meta.refs.length ? await ask('peeled') : [];
     try { hash = location.hash || '#/'; } catch (e) { hash = '#/'; }
     stripText(); await show(); root.dataset.ready = Math.round(performance.now());
   }

@@ -176,8 +176,10 @@ pub fn write(inp: &Input) -> Result<Output, String> {
     }
 
     // meta, then the index; both behind <plaintext>
-    let mut data = (inp.meta.len() as u32).to_be_bytes().to_vec();
-    data.extend_from_slice(inp.meta.as_bytes());
+    let names: usize = inp.refs.iter().map(|r| r.0.len() + r.1.len() + 2).sum();
+    let meta = inp.meta.replacen("\"v\":1", &format!("\"v\":1,\"page\":{}", html.len() + names + EOL_BLOCK), 1);
+    let mut data = (meta.len() as u32).to_be_bytes().to_vec();
+    data.extend_from_slice(meta.as_bytes());
     data.extend_from_slice(&table);
     let mut tail = Vec::with_capacity(data.len() + data.len() / 1000 + 16);
     let blocks = data.len().div_ceil(BLOCK);

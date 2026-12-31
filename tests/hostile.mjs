@@ -15,6 +15,7 @@ for (const name of (process.argv[2] || 'chromium firefox webkit').split(' ')) {
     for (const a of await p.$$eval('.pad a', l => l.map(a => a.getAttribute('href') || ''))) if (!/^(#|https?:|mailto:|$)/.test(a)) throw Error('a link that is not a link: ' + a); };
   for (const l of links) for (const v of ['', '?source', '?blame', '?log']) await go(l + v);
   for (const h of ['#/HEAD?commit', '#/HEAD?log', '#/HEAD?find=script', '#/HEAD?find=img', '#/%3Cscript%3EHIT%3D1%3C%2Fscript%3E', '#/nope%3Cimg%20src%3Dx%20onerror%3DHIT%3D1%3E', '#/HEAD?commit&parent=9']) await go(h);
+  await go('#/'); if (!(await p.innerText('.md h1')).startsWith('hi')) throw Error('the readme is gone');
   await p.keyboard.press('Escape'); await go('#/HEAD?commit'); await p.keyboard.press('r'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.keyboard.press('t'); await p.waitForTimeout(200);
   // and if one got through: does the page still refuse to run it?
   const wall = await p.evaluate(async () => { const d = document.createElement('div'); d.innerHTML = '<img src=x onerror="window.WALL=1">'; document.body.append(d); const s = document.createElement('script'); s.textContent = 'window.WALL=2'; document.body.append(s); await new Promise(f => setTimeout(f, 300)); return window.WALL || 0; });

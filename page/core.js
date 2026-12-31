@@ -409,15 +409,21 @@ function Core() {
 
   /* Which lines went (da) and which came (db). Myers, in linear space: find the
      middle of the shortest path from both ends, then do both halves. */
-  function marks(la, lb) {
-    const num = new Map(), nums = l => { const r = new Int32Array(l.length); for (let i = 0; i < l.length; i++) { let k = num.get(l[i]); if (k === undefined) num.set(l[i], k = num.size); r[i] = k; } return r; };
-    const a = nums(la), b = nums(lb), da = new Uint8Array(a.length), db = new Uint8Array(b.length);
+  /* `la` and `lb` are lines, or their numbers with a way to ask for the text */
+  function marks(la, lb, known) {
+    const da = new Uint8Array(la.length), db = new Uint8Array(lb.length);
+    /* most versions of a file differ in a few lines: look at nothing else */
+    let p = 0, q = 0; const least = Math.min(la.length, lb.length);
+    while (p < least && la[p] === lb[p]) p++;
+    while (q < least - p && la[la.length - 1 - q] === lb[lb.length - 1 - q]) q++;
+    const num = known ? known.num : new Map(), nums = (l, e) => { if (known) return l.subarray(p, e); const r = new Int32Array(e - p); for (let i = p; i < e; i++) { let k = num.get(l[i]); if (k === undefined) num.set(l[i], k = num.size); r[i - p] = k; } return r; };
+    const a = nums(la, la.length - q), b = nums(lb, lb.length - q);
     /* lines the other side does not have can't be part of a match */
     const ina = new Uint8Array(num.size), inb = new Uint8Array(num.size);
     for (const x of a) ina[x] = 1; for (const x of b) inb[x] = 1;
     const ia = [], ib = [];
-    a.forEach((x, i) => inb[x] ? ia.push(i) : da[i] = 1); b.forEach((x, i) => ina[x] ? ib.push(i) : db[i] = 1);
-    const A = Int32Array.from(ia, i => a[i]), C = Int32Array.from(ib, i => b[i]);
+    a.forEach((x, i) => inb[x] ? ia.push(i + p) : da[i + p] = 1); b.forEach((x, i) => ina[x] ? ib.push(i + p) : db[i + p] = 1);
+    const A = Int32Array.from(ia, i => a[i - p]), C = Int32Array.from(ib, i => b[i - p]);
     const max = A.length + C.length + 3, vf = new Int32Array(2 * max + 1), vb = new Int32Array(2 * max + 1);
     const todo = [[0, A.length, 0, C.length]];
     while (todo.length) {
@@ -429,7 +435,7 @@ function Core() {
       const [x, y] = middle(A, C, a0, a1, b0, b1, vf, vb, max);
       todo.push([x, a1, y, b1], [a0, x, b0, y]);
     }
-    tidy(la, a, da, db); tidy(lb, b, db, da);
+    tidy(la, da, db, known && known.a); tidy(lb, db, da, known && known.b);
     return { da, db };
   }
 
@@ -470,10 +476,11 @@ function Core() {
   /* A run of new lines can often sit in several places: `}\n\nfn b() {` is as
      true as `fn b() {..}\n\n`. Move it to where a person would put it: next to a
      change on the other side, else to where the indentation says a block starts. */
-  function tidy(text, l, d, other) {
-    const n = l.length; let i = 0, j = 0;
+  function tidy(l, d, other, ask) {
+    const n = l.length; let text = ask ? null : l; let i = 0, j = 0;
     const white = s => /^\s*$/.test(s), depth = s => { let w = 0; for (let i = 0; i < s.length && i < 200; i++) { const c = s.charCodeAt(i); if (c === 32) w++; else if (c === 9) w += 8 - w % 8; else break; } return w; };
     const cost = p => { /* how bad is it to cut between line p-1 and p */
+      text = text || ask();
       if (p >= n) return -20;
       if (p <= 0) return -20;
       let q = p, blanks = 0; while (q < n && white(text[q])) { q++; blanks++; if (blanks > 20) break; }
@@ -635,7 +642,19 @@ function Core() {
     };
     const all = []; for (let i = 0; i < n; i++) all.push(i, i);
     give(top, path, e.id, all);
-    const texts = new Map(), text = id => { let t = texts.get(id); if (!t) { if (texts.size > 30) texts.clear(); texts.set(id, t = split(raw(id))); } return t; };
+    /* every version is read once: a number for each line, from two hashes of its bytes */
+    const num = new Map(), seen = new Map(), room = new Int32Array(1 << 21);
+    const numbers = id => {
+      let r = seen.get(id); if (r) return r;
+      const b = raw(id), e = b.length; let k = 0, x = 5381, y = 52711, any = false;
+      for (let i = 0; i <= e; i++) {
+        const c = i < e ? b[i] : -1;
+        if (c >= 0) { x = Math.imul(x, 33) ^ c; y = Math.imul(y ^ c, 0x01000193); any = true; }
+        if (c === 10 || (c < 0 && any)) { const h = (x >>> 0) * 2097152 + (y >>> 11); let v = num.get(h); if (v === undefined) num.set(h, v = num.size); if (k === room.length) throw Error('too many lines'); room[k++] = v; x = 5381; y = 52711; any = false; }
+      }
+      if (seen.size > 24) seen.delete(seen.keys().next().value);
+      seen.set(id, r = room.slice(0, k)); return r;
+    };
     let left = n, looked = 0;
     while (h.a.length && left) {
       const id = h.pop(), c = commit(id), ps = parents(c), jobs = waiting.get(id); waiting.delete(id);
@@ -658,7 +677,7 @@ function Core() {
         if (twin) { give(twin.p, twin.path, blob, lines); continue; }
         for (const f of from) {
           if (!f.id || !lines.length) continue;
-          const a = text(f.id), b = text(blob), m = marks(a, b), back = new Int32Array(b.length).fill(-1);
+          const a = numbers(f.id), b = numbers(blob), m = marks(a, b, { num, a: () => split(raw(f.id)), b: () => split(raw(blob)) }), back = new Int32Array(b.length).fill(-1);
           for (let i = 0, j = 0; j < b.length;) { if (m.db[j]) j++; else if (m.da[i]) i++; else back[j++] = i++; }
           const pass = [], stay = [];
           for (let i = 0; i < lines.length; i += 2) { const o = back[lines[i + 1]]; if (o >= 0) pass.push(lines[i], o); else stay.push(lines[i], lines[i + 1]); }
