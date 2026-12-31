@@ -384,7 +384,7 @@ function Core() {
       }
     };
     const mine = w.busy.catch(() => {}).then(run); w.busy = mine; await mine;
-    return { commits: w.list.slice(skip, skip + n).map(id => short(commit(id))), more: w.list.length > skip + n, total: w.done ? w.list.length : null };
+    return { commits: w.list.slice(skip, skip + n).map(id => { const c = commit(id), s = short(c); if (path && !entry(c.tree, path)) s.gone = true; return s; }), more: w.list.length > skip + n, total: w.done ? w.list.length : null };
   }
 
   /* how many commits there are; also fills the cache */

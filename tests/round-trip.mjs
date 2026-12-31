@@ -2,9 +2,10 @@
 // Without a repository it makes the odd ones itself: see `odd`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-const bin = path.resolve(new URL('../target/release/pocketrepo', import.meta.url).pathname) + (process.platform === 'win32' ? '.exe' : '');
+const bin = fileURLToPath(new URL('../target/release/pocketrepo', import.meta.url)) + (process.platform === 'win32' ? '.exe' : '');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pocketrepo-rt-')), keep = process.env.KEEP;
 const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { maxBuffer: 1 << 30, encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'] });
 export function odd(root) {
@@ -29,7 +30,7 @@ export function odd(root) {
     make('sha256', (d, g, w) => { w('a.txt', 'hello\r\n'); g(['add', '.']); g(['commit', '-qm', 'one']); w('a.txt', 'hello\nyou\n'); g(['commit', '-qam', 'two']); }, '--object-format=sha256'),
   ];
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'))) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let repos = process.argv.slice(2), bad = 0; if (!repos.length) repos = odd(path.join(tmp, 'odd'));
   for (const r of repos) {
     const name = path.basename(r).replace(/\.git$/, ''), file = path.join(tmp, name + '.html'), t = Date.now();

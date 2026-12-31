@@ -3,6 +3,7 @@
 // compares contents, history, changes and blame with what git says.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { open } from './open.mjs';
@@ -12,7 +13,7 @@ const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'core.quotePath=fal
 const u8 = s => Buffer.from(s, 'latin1').toString('utf8');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pocketrepo-test-'));
 const file = path.join(dir, 'x.html');
-const bin = new URL('../target/release/pocketrepo', import.meta.url).pathname;
+const bin = fileURLToPath(new URL('../target/release/pocketrepo', import.meta.url));
 execFileSync(bin, [repo, '--anyway', '-q', '-o', file], { stdio: ['ignore', 'inherit', 'ignore'] });
 let t = performance.now();
 const c = open(file), tick = () => {};

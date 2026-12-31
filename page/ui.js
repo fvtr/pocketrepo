@@ -246,19 +246,23 @@
       const l = await ask('log', { rev: tip, path, n: 400 }, null, true), mine = await ask('log', { rev, path, n: 1 }, null, true); list = l.commits; more = l.more;
       if (!mine.commits.length) return;
       if (!list.some(x => x.id === mine.commits[0].id)) { const o = await ask('log', { rev, path, n: 400 }, null, true); list = o.commits; more = o.more; }
-      if (!c.live() || list.length < 1) return;
+      list = list.filter(x => !x.gone); if (!c.live() || list.length < 1) return;
       const b = {}, n = list.length; let i = Math.max(0, list.findIndex(x => x.id === mine.commits[0].id));
       const older = h('button', { title: 'key: [', on: { click: () => b.step(1) } }, '\u2039 older'), newer = h('button', { title: 'key: ]', on: { click: () => b.step(-1) } }, 'newer \u203a'), no = h('span', { class: 'no' }), say = h('span', { class: 'say' });
       const range = h('input', { type: 'range', min: '0', max: String(n - 1), value: String(n - 1 - i), 'aria-label': 'version of this file', on: { input: () => { i = n - 1 - range.value; draw(); clearTimeout(b.wait); b.wait = setTimeout(to, 40); } } });
       const v = () => now.view && now.view.blame ? 'blame' : now.view && now.view.source ? 'source' : '';
       const to = () => go(make(sid(list[i].id), path, v()), true);
-      const draw = () => { const x = list[i]; no.textContent = (n - i) + ' of ' + n + (more ? '+' : ''); say.replaceChildren(h('a', { href: make(x.id, '', 'commit') }, h('bdi', {}, t(x.title))), h('span', { class: 'soft' }, ' \u00b7 ' + t(x.author.name) + ', ' + ago(x.time))); older.disabled = i >= n - 1; newer.disabled = i <= 0; range.value = n - 1 - i; };
-      b.path = path; b.step = d => { if (i + d >= 0 && i + d < n) { i += d; draw(); to(); } };
+      const draw = () => { const x = list[i]; no.textContent = (n - i) + ' of ' + n + (more ? '+' : ''); say.replaceChildren(h('a', { href: make(x.id, '', 'commit') }, h('bdi', {}, t(x.title))), h('span', { class: 'soft' }, ' \u00b7 ' + t(x.author.name) + ', ' + ago(x.time))); const was = i === n - 1 && b.was; older.textContent = was ? '\u2039 was ' + t(last(b.was.path)) : '\u2039 older'; older.title = was ? t(b.was.path) : 'key: ['; older.disabled = i >= n - 1 && !was; newer.disabled = i <= 0; range.value = n - 1 - i; };
+      b.path = path; b.step = d => { if (d > 0 && i === n - 1 && b.was) go(make(sid(b.was.rev), b.was.path, v())); else if (i + d >= 0 && i + d < n) { i += d; draw(); to(); } };
       b.set = (rev, id) => { if (!isId(rev)) { if (list[0].id !== mine.commits[0].id && rev !== c.r.rev) return false; i = 0; draw(); return true; } const k = list.findIndex(x => x.id === id); if (k < 0) return false; i = k; draw(); return true; };
       b.before = rev => { const k = list.findIndex(x => x.id.startsWith(rev)); return k >= 0 && k < n - 1 ? list[k + 1].id : undefined; };
       b.el = h('div', { id: 'time' }, older, range, newer, no, say); draw(); timeBar = b; if (n > 1) main.append(b.el);
+      if (!more) formerly(list[n - 1].id, path).then(o => { b.was = o; if (o && timeBar === b) { draw(); main.append(b.el); } });
     } catch (e) { /* the file is still there to read */ }
   }
+
+  /* the name a file had before the commit it starts with */
+  const formerly = async (id, path) => { try { const o = await ask('before', { id, path, line: 1 }, null, true); return o && o.path !== path ? o : null; } catch (e) { return null; } };
 
   /* ---- history, with its lines ---- */
   const HUES = ['var(--mark)', '#3b82c4', '#3f9a5a', '#b0823a', '#8a63b8', '#c05a86'];
@@ -287,11 +291,11 @@
       const f = doc.createDocumentFragment();
       for (const x of l.commits) {
         const g = lanes ? lanes(x) : null; const tg = tags.get(x.id) || [];
-        const r = h('div', { class: 'row', css: { '--gw': (g ? g.w : 0) + 'px' } }, g || h('span'), h('a', { class: 't', href: make(x.id, '', 'commit') }, tg.slice(0, 4).map(chip), h('bdi', {}, t(x.title) || 'no message')), h('span', { class: 'a' }, t(x.author.name)), path ? h('a', { class: 'id', href: make(sid(x.id), path) }, 'file then') : h('a', { class: 'id', href: make(sid(x.id)), title: 'the files at this commit' }, sid(x.id)), age(x.time, x.author));
+        const r = h('div', { class: 'row', css: { '--gw': (g ? g.w : 0) + 'px' } }, g || h('span'), h('a', { class: 't', href: make(x.id, '', 'commit') }, tg.slice(0, 4).map(chip), h('bdi', {}, t(x.title) || 'no message')), h('span', { class: 'a' }, t(x.author.name)), path ? x.gone ? h('span', { class: 'id' }, 'removed') : h('a', { class: 'id', href: make(sid(x.id), path) }, 'file then') : h('a', { class: 'id', href: make(sid(x.id)), title: 'the files at this commit' }, sid(x.id)), age(x.time, x.author));
         rows.push(r); f.append(r);
       }
       box.append(f); skip += l.commits.length;
-      if (l.more) { if (!end.parentNode) box.after(end); look.observe(end); } else { look.disconnect(); end.textContent = many(skip, 'commit') + (path ? ' changed this' : '') + (meta.shallow ? '. older ones were left out of this file' : ''); if (!end.parentNode) box.after(end); }
+      if (l.more) { if (!end.parentNode) box.after(end); look.observe(end); } else { look.disconnect(); end.textContent = many(skip, 'commit') + (path ? ' changed this' : '') + (meta.shallow ? '. older ones were left out of this file' : ''); if (!end.parentNode) box.after(end); if (path && rows.length) formerly(l.commits.length ? l.commits[l.commits.length - 1].id : '', path).then(o => { if (o) end.append('. before that it was ', h('a', { href: make(sid(o.rev), o.path, 'log'), css: { 'text-decoration': 'underline' } }, t(o.path))); }); }
     };
     const look = new IntersectionObserver(e => { if (e[0].isIntersecting) { look.unobserve(end); more().catch(() => {}); } }, { root: main, rootMargin: '1200px' });
     c.put(h('div', { class: 'path' }, path ? crumb(c.r, 'log') : h('div', { class: 'crumb' }, 'history of ' + t(revName(rev))), path ? h('div', { class: 'acts' }, h('a', { href: make(rev, path) }, 'Open')) : null), box); await more();
@@ -355,8 +359,8 @@
     if (!c.put(h('div', { class: 'field' }, inp, h('label', {}, ex, 'match case'), h('label', {}, wd, 'whole word')), info, msgs, hits)) return;
     if (typed) { inp.value = typed[0]; inp.focus(); try { inp.setSelectionRange(typed[1], typed[1]); } catch (e) { /* fine */ } } else if (!phone.matches || !q) { inp.focus(); inp.select(); }
     if (q.length < 2) { info.textContent = q ? 'one more letter, please' : 'every file of ' + t(revName(rev)) + ', and every commit message in here'; return; }
-    let n = 0, nf = 0;
-    const add = s => { if (!c.live()) return; for (const f of s.files) { nf++; hits.append(h('h3', {}, h('a', { href: make(rev, f.path) }, h('bdi', {}, t(f.path)))), ...f.hits.map(x => { n++; const o = []; let p = 0; for (const [a, l] of x.at) { const s = a - x.cut; if (s < p || s >= x.text.length) continue; o.push(t(x.text.slice(p, s)), h('mark', {}, t(x.text.slice(s, s + l)))); p = s + l; } o.push(t(x.text.slice(p))); return h('a', { class: 'hit', href: make(rev, f.path, '', x.line) }, h('i', {}, x.line), h('span', {}, o)); }), f.more ? h('p', { class: 'soft' }, 'and more in this file') : ''); } info.textContent = many(n, 'line') + ' in ' + many(nf, 'file') + (s.done < s.of ? s.full ? ' (stopped there, that is a lot)' : ', ' + big(s.done) + ' of ' + big(s.of) + ' files read' : ''); };
+    let n = 0, nf = 0, least = '';
+    const add = s => { if (!c.live()) return; for (const f of s.files) { nf++; if (f.more) least = 'at least '; hits.append(h('h3', {}, h('a', { href: make(rev, f.path) }, h('bdi', {}, t(f.path)))), ...f.hits.map(x => { n++; const o = []; let p = 0; for (const [a, l] of x.at) { const s = a - x.cut; if (s < p || s >= x.text.length) continue; o.push(t(x.text.slice(p, s)), h('mark', {}, t(x.text.slice(s, s + l)))); p = s + l; } o.push(t(x.text.slice(p))); return h('a', { class: 'hit', href: make(rev, f.path, '', x.line) }, h('i', {}, x.line), h('span', {}, o)); }), f.more ? h('p', { class: 'soft' }, 'and more in this file') : ''); } info.textContent = least + many(n, 'line') + ' in ' + many(nf, 'file') + (s.done < s.of ? s.full ? ' (stopped there, that is a lot)' : ', ' + big(s.done) + ' of ' + big(s.of) + ' files read' : ''); };
     const a = c.wait('grep', { rev, q, exact: ex.checked, word: wd.checked }, add).then(add);
     c.wait('messages', { q, max: 100 }, null, true).then(l => { if (c.live() && l.length) msgs.append(h('h3', {}, many(l.length, 'commit') + (l.length === 100 ? ' or more' : '')), h('div', { class: 'log' }, l.slice(0, 8).map(x => h('div', { class: 'row' }, h('span'), h('a', { class: 't', href: make(x.id, '', 'commit') }, h('bdi', {}, t(x.title))), h('span', { class: 'a' }, t(x.author.name)), h('span', { class: 'id' }, sid(x.id)), age(x.time)))), l.length > 8 ? h('button', { class: 'btn', on: { click: e => { e.target.replaceWith(h('div', { class: 'log' }, l.slice(8).map(x => h('div', { class: 'row' }, h('span'), h('a', { class: 't', href: make(x.id, '', 'commit') }, h('bdi', {}, t(x.title))), h('span', { class: 'a' }, t(x.author.name)), h('span', { class: 'id' }, sid(x.id)), age(x.time))))); } } }, 'all ' + l.length) : ''); }).catch(() => {});
     await a;

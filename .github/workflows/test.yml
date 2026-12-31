@@ -1,0 +1,26 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: write it, clone it, compare every object
+        run: node tests/round-trip.mjs .
+      - run: node tests/round-trip.mjs
+      - name: the page's own git against git
+        run: node tests/against-git.mjs . 100 100 40

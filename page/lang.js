@@ -215,15 +215,15 @@ function Desk(Core, Lang) {
       for (const f of all) {
         done++; if (core.isMod(f.mode) || f.mode === 40960) continue;
         const b = core.raw(f.id); if (b.length > 4e6 || core.isBinary(b)) continue;
-        const t = core.decode(b), hits = []; re.lastIndex = 0; let m, line = 1, from = 0, n = 0;
+        const t = core.decode(b), hits = []; let cut200 = false; re.lastIndex = 0; let m, line = 1, from = 0, n = 0;
         while ((m = re.exec(t))) {
           n++; for (let i = t.indexOf('\n', from); i >= 0 && i < m.index; i = t.indexOf('\n', from)) { line++; from = i + 1; }
           if (hits.length && hits[hits.length - 1].line === line) { hits[hits.length - 1].at.push([m.index - from, m[0].length]); continue; }
-          if (hits.length >= 50) break;
+          if (hits.length >= 200) { cut200 = true; break; }
           let e = t.indexOf('\n', from); if (e < 0) e = t.length;
           const cut = Math.max(0, m.index - from - 80); hits.push({ line, text: t.slice(from + cut, Math.min(e, from + cut + 240)), cut, at: [[m.index - from, m[0].length]] });
         }
-        if (n) { total += hits.length; some.push({ path: f.path, hits, more: hits.length >= 50 }); }
+        if (n) { total += hits.length; some.push({ path: f.path, hits, more: cut200 }); }
         if (total >= max) break;
         await tick(() => { const s = some; some = []; return { files: s, done, of: all.length }; });
       }

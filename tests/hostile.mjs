@@ -1,11 +1,12 @@
 // PLAYWRIGHT=... node tests/hostile.mjs   nothing that is in a repository may run in the page
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url'; import { createRequire } from 'node:module';
 import { odd } from './round-trip.mjs';
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pocketrepo-h-')), repo = odd(tmp).find(d => d.endsWith('hostile')), file = path.join(tmp, 'h.html');
-console.log(execFileSync(new URL('../target/release/pocketrepo', import.meta.url).pathname, [repo, '--name', '</title><script>window.HIT=1</script>', '-o', file], { encoding: 'utf8' }));
+console.log(execFileSync(fileURLToPath(new URL('../target/release/pocketrepo', import.meta.url)), [repo, '--name', '</title><script>window.HIT=1</script>', '-o', file], { encoding: 'utf8' }));
 for (const name of (process.argv[2] || 'chromium firefox webkit').split(' ')) {
   const b = await pw[name].launch({ args: name === 'chromium' ? ['--mute-audio'] : [] }), p = await b.newPage({ viewport: { width: 1200, height: 900 } }); let dialogs = 0, out = 0, views = 0, frames = 0;
   p.on('dialog', d => { dialogs++; d.dismiss(); }); p.on('request', r => { if (/^https?:/.test(r.url())) out++; });
