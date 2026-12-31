@@ -1,0 +1,20 @@
+[package]
+name = "pocketrepo"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "your whole git repo in one html file. double-click it to read it, git clone it to work on it."
+license = "MIT"
+repository = "https://github.com/fvtr/pocketrepo"
+homepage = "https://fvtr.github.io/pocketrepo"
+keywords = ["git", "html", "offline", "archive", "bundle"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["docs", "tests/*.mjs"]
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
