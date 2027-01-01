@@ -378,7 +378,7 @@
     const run = async () => { const me = ++no, l = await fill(inp.value.trim()); if (me === no) { res.replaceChildren(...l); cur = 0; paint(); } };
     inp.addEventListener('input', run);
     inp.addEventListener('keydown', e => { const n = res.querySelectorAll('a').length; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) cur = (cur + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; paint(); } else if (e.key === 'Enter') { const a = res.querySelectorAll('a')[cur]; if (a) a.click(); } });
-    over(inp, res); run();
+    over(h('div', { class: 'ask' }, inp, h('button', { class: 'close', on: { click: close } }, 'close')), res); run();
   }
   function finder() {
     const rev = now.rev || 'HEAD';

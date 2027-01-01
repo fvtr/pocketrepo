@@ -1,5 +1,5 @@
 // PLAYWRIGHT=path/to/playwright-core node tests/browser.mjs FILE [chromium|firefox|webkit] [file|http|frame|srcdoc] [folder for pictures]
-// Opens a pocketrepo the way people do and says what it finds.
+// Opens a pocketrepo the way people do, a file also on a phone, and says what it finds.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -32,5 +32,20 @@ if (way === 'http' && !process.exitCode) {
   if (!lines[0]?.startsWith('curl -o ') || !lines[0].endsWith(p.url().split('#')[0]) || !lines[1]?.startsWith('git clone ')) { console.log(name, way, 'FAILED', 'the lines to save and clone it:', lines); process.exitCode = 1; }
 }
 if (shots) await p.screenshot({ path: path.join(shots, `${name}-${way}.png`) });
+// a phone has to get the page in its own width, not the one of a desktop made small; Playwright has no phone in Firefox
+if (way === 'file' && name !== 'firefox') {
+  const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }), m = await c.newPage();
+  await m.goto(pathToFileURL(path.resolve(file)).href); await m.waitForFunction(() => document.documentElement.dataset.ready, null, { timeout: 30000 }).catch(() => {});
+  const w = await m.evaluate(() => ({ page: innerWidth, widest: document.scrollingElement.scrollWidth, narrow: matchMedia('(max-width:760px)').matches }));
+  console.log(name, 'phone', JSON.stringify(w)); if (w.page !== 390 || w.widest !== 390 || !w.narrow) { console.log(name, 'phone', 'FAILED', 'the page should be 390 wide'); process.exitCode = 1; }
+  if (shots) await m.screenshot({ path: path.join(shots, `${name}-phone.png`) });
+  // what opens there covers everything, and a phone has no Esc
+  for (const id of ['#find', '#rev']) {
+    await m.locator(id).tap(); await m.locator('#pop input').fill('no such name'); await m.locator('#pop .note').waitFor();
+    await m.locator('#pop button', { hasText: 'close' }).tap({ timeout: 3000 }).catch(() => {});
+    if (await m.locator('#pop').isVisible()) { console.log(name, 'phone', 'FAILED', 'no way out of ' + id); process.exitCode = 1; await m.keyboard.press('Escape'); }
+  }
+  await c.close();
+}
 if (errors.length) console.log('  errors:', errors.slice(0, 5)); if (loads.length) console.log('  loaded from elsewhere:', loads);
 await b.close(); s && s.close();
