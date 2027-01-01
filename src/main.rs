@@ -4,7 +4,7 @@ mod hash;
 mod keys;
 mod page;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -62,11 +62,11 @@ fn args() -> Result<Option<Opt>, String> {
         };
         match flag.as_str() {
             "-h" | "--help" => {
-                print!("{HELP}");
+                let _ = write!(std::io::stdout(), "{HELP}");
                 return Ok(None);
             }
             "-V" | "--version" => {
-                println!("pocketrepo {}", env!("CARGO_PKG_VERSION"));
+                let _ = writeln!(std::io::stdout(), "pocketrepo {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
             "-o" | "--output" => o.out = Some(PathBuf::from(value()?)),
@@ -133,8 +133,12 @@ fn text(b: Vec<u8>) -> String {
 
 /// Runs git with `input` on its stdin; the writer has its own thread so that
 /// neither side waits for the other.
-fn feed(dir: &Path, a: &[&str], input: Vec<u8>, mut each: impl FnMut(&mut dyn BufRead) -> Result<(), String>) -> Result<(), String> {
-    let mut c = git(dir).args(a).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(no_git)?;
+fn feed(dir: &Path, a: &[&str], input: Vec<u8>, each: impl FnMut(&mut dyn BufRead) -> Result<(), String>) -> Result<(), String> {
+    talk(git(dir).args(a), input, each)
+}
+
+fn talk(c: &mut Command, input: Vec<u8>, mut each: impl FnMut(&mut dyn BufRead) -> Result<(), String>) -> Result<(), String> {
+    let mut c = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(no_git)?;
     let mut stdin = c.stdin.take().unwrap();
     let mut stderr = c.stderr.take().unwrap();
     let w = std::thread::spawn(move || drop(stdin.write_all(&input)));
@@ -151,6 +155,39 @@ fn feed(dir: &Path, a: &[&str], input: Vec<u8>, mut each: impl FnMut(&mut dyn Bu
         return Err(git_said(&err));
     }
     r
+}
+
+/// A path as git printed it. Outside of Windows it can be any bytes.
+#[cfg(unix)]
+fn path(mut b: Vec<u8>) -> OsString {
+    while b.last() == Some(&b'\n') {
+        b.pop();
+    }
+    std::os::unix::ffi::OsStringExt::from_vec(b)
+}
+#[cfg(not(unix))]
+fn path(b: Vec<u8>) -> OsString {
+    text(b).into()
+}
+
+/// Git builds a pack in its object folder and then moves it. That fails when the repository is on another drive than `own`, or may
+/// only be read. So git gets `own` as its object folder, and looks for what it needs in the one of the repository.
+fn only_read(dir: &Path, own: &Path) -> Result<Command, String> {
+    std::fs::create_dir(own).map_err(|e| format!("could not make {}: {e}", own.display()))?;
+    let objects = path(run(dir, &["rev-parse", "--path-format=absolute", "--git-path", "objects"])?);
+    // it goes into a list, where a name with the sign between two entries needs quotes
+    let between = if cfg!(windows) { ";" } else { ":" };
+    let mut from = match objects.to_str() {
+        Some(o) if o.contains(between) => format!("\"{}\"", o.replace('\\', "\\\\").replace('"', "\\\"")).into(),
+        _ => objects,
+    };
+    if let Some(more) = std::env::var_os("GIT_ALTERNATE_OBJECT_DIRECTORIES") {
+        from.push(between);
+        from.push(more);
+    }
+    let mut c = git(dir);
+    c.env("GIT_OBJECT_DIRECTORY", own).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", from);
+    Ok(c)
 }
 
 /// The ids git finds for these names, in one go.
@@ -313,7 +350,8 @@ fn look_for_keys(dir: &Path, tips: &str) -> Result<Vec<String>, String> {
 fn work(o: Opt) -> Result<(), String> {
     let say = |s: String| {
         if !o.quiet {
-            println!("{s}")
+            // whoever reads this may have left already, as in `pocketrepo | head -1`
+            let _ = writeln!(std::io::stdout(), "{s}");
         }
     };
     if !o.dir.is_dir() {
@@ -448,7 +486,9 @@ fn work(o: Opt) -> Result<(), String> {
     let base = temp.0.join("p");
     let base_s = base.to_string_lossy().to_string();
     let mut id = String::new();
-    feed(&dir, &["pack-objects", "--revs", "--delta-base-offset", "--index-version=2", "-q", &base_s], if empty { Vec::new() } else { tips.into_bytes() }, |r| {
+    // one pack, also for people who told git to write several small ones
+    let make = ["-c", "pack.packSizeLimit=0", "pack-objects", "--revs", "--delta-base-offset", "--index-version=2", "-q", &base_s];
+    talk(only_read(&dir, &temp.0.join("objects"))?.args(make), if empty { Vec::new() } else { tips.into_bytes() }, |r| {
         r.read_to_string(&mut id).map(|_| ()).map_err(|e| e.to_string())
     })?;
     let id = id.trim();
