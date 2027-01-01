@@ -47,37 +47,53 @@ const TOKENS: &[(&str, usize, Test, &str)] = &[
     ("sk-proj-", 40, word, "OpenAI API key"),
 ];
 
+/// For each byte, which of the keys above have it as their first letter (or their
+/// second). One can only start where the two share a bit. Every byte of every
+/// version of every file is asked that, and nearly always the answer is no.
+const fn letters(at: usize) -> [u32; 256] {
+    let mut of = [0; 256];
+    let mut i = 0;
+    while i < TOKENS.len() {
+        of[TOKENS[i].0.as_bytes()[at] as usize] |= 1 << i;
+        i += 1;
+    }
+    of[b'-' as usize] |= 1 << 31; // -----BEGIN
+    of
+}
+static FIRST: [u32; 256] = letters(0);
+static SECOND: [u32; 256] = letters(1);
+
 /// The first thing in the bytes that looks like a key, and its line.
 pub fn odd_text(data: &[u8]) -> Option<(&'static str, usize)> {
-    let line = |at: usize| data[..at].iter().filter(|b| **b == b'\n').count() + 1;
-    for (i, &b) in data.iter().enumerate() {
-        if !matches!(b, b'A' | b'g' | b'x' | b's' | b'r' | b'n' | b'-') || (i > 0 && (word(data[i - 1]))) {
+    for (i, two) in data.windows(2).enumerate() {
+        if FIRST[two[0] as usize] & SECOND[two[1] as usize] == 0 || (i > 0 && word(data[i - 1])) {
             continue;
         }
-        let rest = &data[i..];
-        if b == b'-' {
-            if rest.starts_with(b"-----BEGIN ") {
-                let head = &rest[..rest.len().min(80)];
-                let Some(e) = head.windows(16).position(|w| w == b"PRIVATE KEY-----") else { continue };
-                // a real one goes on with base64, a mention in code does not
-                let body = rest[e + 16..].iter().filter(|b| !b.is_ascii_whitespace()).take(64);
-                if body.clone().count() == 64 && body.clone().all(|b| alnum(*b) || b"+/=:,-".contains(b)) {
-                    return Some(("private key", line(i)));
-                }
-            }
-            continue;
-        }
-        for (start, n, ok, what) in TOKENS {
-            if let Some(t) = rest.strip_prefix(start.as_bytes()) {
-                let t = &t[..t.iter().take_while(|b| ok(**b)).count()];
-                let kinds = (0..=255u8).filter(|b| t.contains(b)).count();
-                if t.len() >= *n && kinds >= 8 && !t.windows(7).any(|w| w == b"EXAMPLE") {
-                    return Some((what, line(i)));
-                }
-            }
+        if let Some(what) = key(&data[i..]) {
+            return Some((what, data[..i].iter().filter(|b| **b == b'\n').count() + 1));
         }
     }
     None
+}
+
+/// The kind of key these bytes start with. Kept out of the loop above, which is
+/// six times slower with this inside it.
+#[inline(never)]
+fn key(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(b"-----BEGIN ") {
+        let head = &data[..data.len().min(80)];
+        let e = head.windows(16).position(|w| w == b"PRIVATE KEY-----")?;
+        // a real one goes on with base64, a mention in code does not
+        let mut body = data[e + 16..].iter().filter(|b| !b.is_ascii_whitespace()).take(64);
+        let real = body.clone().count() == 64 && body.all(|b| alnum(*b) || b"+/=:,-".contains(b));
+        return real.then_some("private key");
+    }
+    TOKENS.iter().find_map(|(start, n, ok, what)| {
+        let t = data.strip_prefix(start.as_bytes())?;
+        let t = &t[..t.iter().take_while(|b| ok(**b)).count()];
+        let kinds = (0..=255u8).filter(|b| t.contains(b)).count();
+        (t.len() >= *n && kinds >= 8 && !t.windows(7).any(|w| w == b"EXAMPLE")).then_some(*what)
+    })
 }
 
 #[cfg(test)]
@@ -93,6 +109,16 @@ mod tests {
         assert_eq!(odd_text(b"if s.starts_with(\"-----BEGIN PRIVATE KEY-----\") { return }"), None);
         assert_eq!(odd_text(b"AKIAIOSFODNN7EXAMPLE"), None);
         assert_eq!(odd_text(b"ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), None);
+    }
+    #[test]
+    fn every_kind_of_key_is_found() {
+        for (head, n, ok, what) in TOKENS {
+            let tail: String = ('0'..='9').chain('A'..='Z').cycle().filter(|c| ok(*c as u8)).take(*n).collect();
+            let text = format!("first line\nkey: {head}{tail}");
+            assert_eq!(odd_text(text.as_bytes()), Some((*what, 2)), "{head}");
+            assert_eq!(odd_text(&text.as_bytes()[11 + 5..]), Some((*what, 1)), "{head} as the very first thing");
+            assert_eq!(odd_text(text.replace("key: ", "key").as_bytes()), None, "{head} inside a word");
+        }
     }
     #[test]
     fn names() {

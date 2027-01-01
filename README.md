@@ -80,8 +80,8 @@ diff, blame. The history isn't unpacked until you look at it.
 
 ## checked
 
-- 9 public repositories and 7 odd ones (empty, SHA-256, 5,003 refs, names in Japanese, CR line ends, hostile names):
-  written, cloned, and every object and ref compared. All equal.
+- 9 public repositories and 11 odd ones (empty, SHA-256, 5,003 refs, names in Japanese, CR line ends, hostile names,
+  read-only, on another drive): written, cloned, and every object and ref compared. All equal.
 - What the page computes against what git says, 1,880 commits of 8 repositories: order, authors and lists of changed
   files are the same everywhere. 646 files out of old and new commits: the same.
 - Added and removed lines are the same for 5,948 of 6,039 changed files. The other 91 match `git diff --minimal`.
