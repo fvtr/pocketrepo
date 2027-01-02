@@ -477,17 +477,17 @@ function Core() {
      true as `fn b() {..}\n\n`. Move it to where a person would put it: next to a
      change on the other side, else to where the indentation says a block starts. */
   function tidy(l, d, other, ask) {
-    const n = l.length; let text = ask ? null : l; let i = 0, j = 0;
+    const n = l.length; let text = null; let i = 0, j = 0;
     const white = s => /^\s*$/.test(s), depth = s => { let w = 0; for (let i = 0; i < s.length && i < 200; i++) { const c = s.charCodeAt(i); if (c === 32) w++; else if (c === 9) w += 8 - w % 8; else break; } return w; };
     const cost = p => { /* how bad is it to cut between line p-1 and p */
-      text = text || ask();
+      text = text || (ask ? ask() : i => l[i]);
       if (p >= n) return -20;
       if (p <= 0) return -20;
-      let q = p, blanks = 0; while (q < n && white(text[q])) { q++; blanks++; if (blanks > 20) break; }
-      let r = p - 1, up = 0; while (r >= 0 && white(text[r])) { r--; up++; if (up > 20) break; }
-      const ind = q < n ? depth(text[q]) : 0, prev = r >= 0 ? depth(text[r]) : 0;
+      let q = p, blanks = 0; while (q < n && white(text(q))) { q++; blanks++; if (blanks > 20) break; }
+      let r = p - 1, up = 0; while (r >= 0 && white(text(r))) { r--; up++; if (up > 20) break; }
+      const ind = q < n ? depth(text(q)) : 0, prev = r >= 0 ? depth(text(r)) : 0;
       let c = ind * 60 - 30 * (blanks + up) + (blanks ? 6 * blanks : 0);
-      if (ind > prev) c += up || blanks ? 10 : -4; else if (ind < prev) { let s = q + 1; while (s < n && white(text[s])) s++; const nx = s < n ? depth(text[s]) : 0; c += nx > ind ? 24 : 23; if (up || blanks) c -= 6; }
+      if (ind > prev) c += up || blanks ? 10 : -4; else if (ind < prev) { let s = q + 1; while (s < n && white(text(s))) s++; const nx = s < n ? depth(text(s)) : 0; c += nx > ind ? 24 : 23; if (up || blanks) c -= 6; }
       return c;
     };
     for (;;) {
@@ -631,6 +631,8 @@ function Core() {
 
   /* ---- blame ---- */
 
+  const NEAR = 64;
+  let spare = null;   // room for the lines of one version, made at the first blame
   async function blame({ rev, path }, tick) {
     const top = resolve(rev), e = entry(commit(top).tree, path);
     if (!e || isDir(e.mode)) throw Error(path + ' is not a file in this commit');
@@ -642,20 +644,56 @@ function Core() {
     };
     const all = []; for (let i = 0; i < n; i++) all.push(i, i);
     give(top, path, e.id, all);
-    /* every version is read once: a number for each line, from two hashes of its bytes */
-    const num = new Map(), seen = new Map(), room = new Int32Array(1 << 21);
-    const numbers = id => {
+    /* a number for each line, from two hashes of its bytes, and where the line ends. A version next to one
+       already read differs in a few places, so only the lines between those are hashed */
+    const num = new Map(), seen = new Map(), [room, stops] = spare || (spare = [new Int32Array(1 << 21), new Int32Array(1 << 21)]);
+    const numbers = (id, near) => {
       let r = seen.get(id); if (r) return r;
-      const b = raw(id), e = b.length; let k = 0, x = 5381, y = 52711, any = false;
-      for (let i = 0; i <= e; i++) {
-        const c = i < e ? b[i] : -1;
+      const b = raw(id), e = b.length, o = near && seen.get(near);
+      let k = 0, head = 0, rest = 0, cut = 0, tail = e;
+      if (o) {
+        const a = o.bytes, most = Math.min(e, a.length);
+        const bw = new DataView(b.buffer, b.byteOffset, e), aw = new DataView(a.buffer, a.byteOffset, a.length);
+        let s = 0; while (s + 4 <= most && bw.getInt32(s) === aw.getInt32(s)) s += 4; while (s < most && b[s] === a[s]) s++;
+        /* whole lines that both begin with */
+        for (let lo = 0, hi = o.num.length; ;) { if (lo === hi) { head = lo; break; } const m = (lo + hi) >> 1; if (o.ends[m] <= s && a[o.ends[m] - 1] === 10) lo = m + 1; else hi = m; }
+        cut = head ? o.ends[head - 1] : 0;
+        let t = 0; const end = most - cut; while (t + 4 <= end && bw.getInt32(e - 4 - t) === aw.getInt32(a.length - 4 - t)) t += 4; while (t < end && b[e - 1 - t] === a[a.length - 1 - t]) t++;
+        /* and that both end with: from the first line that starts inside the common end */
+        let lo = head, hi = o.num.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if ((m ? o.ends[m - 1] : 0) > a.length - t) hi = m; else lo = m + 1; }
+        if (lo < o.num.length) { rest = o.num.length - lo; tail = e - (a.length - o.ends[lo - 1]); }
+        room.set(o.num.subarray(0, head)); stops.set(o.ends.subarray(0, head)); k = head;
+      }
+      let x = 5381, y = 52711, any = false;
+      for (let i = cut; i <= tail; i++) {
+        const c = i < tail ? b[i] : -1;
         if (c >= 0) { x = Math.imul(x, 33) ^ c; y = Math.imul(y ^ c, 0x01000193); any = true; }
-        if (c === 10 || (c < 0 && any)) { const h = (x >>> 0) * 2097152 + (y >>> 11); let v = num.get(h); if (v === undefined) num.set(h, v = num.size); if (k === room.length) throw Error('too many lines'); room[k++] = v; x = 5381; y = 52711; any = false; }
+        if (c === 10 || (c < 0 && any)) { const h = (x >>> 0) * 2097152 + (y >>> 11); let v = num.get(h); if (v === undefined) num.set(h, v = num.size); if (k === room.length) throw Error('too many lines'); room[k] = v; stops[k++] = c < 0 ? i : i + 1; x = 5381; y = 52711; any = false; }
+      }
+      if (rest) {
+        if (k + rest > room.length) throw Error('too many lines');
+        const from = o.num.length - rest, by = e - o.bytes.length;
+        room.set(o.num.subarray(from), k);
+        for (let i = from; i < o.num.length; i++) stops[k++] = o.ends[i] + by;
       }
       if (seen.size > 24) seen.delete(seen.keys().next().value);
-      seen.set(id, r = room.slice(0, k)); return r;
+      seen.set(id, r = { bytes: b, num: room.slice(0, k), ends: stops.slice(0, k) }); return r;
     };
+    /* the text of single lines, for the few places where a diff asks how they look */
+    const text = v => () => i => latin.decode(v.bytes.subarray(i ? v.ends[i - 1] : 0, v.ends[i]));
     let left = n, looked = 0;
+    /* runs of lines with the same commit, of those that have one so far */
+    const answer = () => {
+      const out = [], about = {};
+      for (let i = 0; i < n; i++) {
+        const w = who[i], l = out[out.length - 1];
+        if (!w) continue;
+        if (l && l.at + l.n === i + 1 && l.id === w.id && l.path === w.path && l.line + l.n === w.line) l.n++; else out.push({ at: i + 1, n: 1, ...w });
+        if (!about[w.id]) { const c = commit(w.id); about[w.id] = { ...short(c), older: parents(c).length > 0 }; }
+      }
+      return { runs: out, about };
+    };
     while (h.a.length && left) {
       const id = h.pop(), c = commit(id), ps = parents(c), jobs = waiting.get(id); waiting.delete(id);
       for (const job of jobs.values()) {
@@ -677,7 +715,18 @@ function Core() {
         if (twin) { give(twin.p, twin.path, blob, lines); continue; }
         for (const f of from) {
           if (!f.id || !lines.length) continue;
-          const a = numbers(f.id), b = numbers(blob), m = marks(a, b, { num, a: () => split(raw(f.id)), b: () => split(raw(blob)) }), back = new Int32Array(b.length).fill(-1);
+          const v = numbers(blob), u = numbers(f.id, blob), a = u.num, b = v.num;
+          /* no line that is left stands near what changed: they only move up or down, no diff needed */
+          let head = 0, tail = 0; const least = Math.min(a.length, b.length);
+          while (head < least && a[head] === b[head]) head++;
+          while (tail < least - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+          const from = head - NEAR, to = b.length - tail + NEAR;
+          let far = true; for (let i = 1; far && i < lines.length; i += 2) far = lines[i] < from || lines[i] >= to;
+          if (far) {
+            for (let i = 1; i < lines.length; i += 2) if (lines[i] >= to) lines[i] += a.length - b.length;
+            give(f.p, f.path, f.id, lines); lines = []; continue;
+          }
+          const m = marks(a, b, { num, a: text(u), b: text(v) }), back = new Int32Array(b.length).fill(-1);
           for (let i = 0, j = 0; j < b.length;) { if (m.db[j]) j++; else if (m.da[i]) i++; else back[j++] = i++; }
           const pass = [], stay = [];
           for (let i = 0; i < lines.length; i += 2) { const o = back[lines[i + 1]]; if (o >= 0) pass.push(lines[i], o); else stay.push(lines[i], lines[i + 1]); }
@@ -685,15 +734,9 @@ function Core() {
         }
         for (let i = 0; i < lines.length; i += 2) { who[lines[i]] = { id, path, line: lines[i + 1] + 1 }; left--; }
       }
-      if (!(++looked & 15)) await tick(() => ({ looked, left, n }));
+      if (!(++looked & 15)) await tick(() => ({ looked, left, n, ...answer() }));
     }
-    const out = [], about = {};
-    for (let i = 0; i < n; i++) {
-      const w = who[i], l = out[out.length - 1];
-      if (l && l.id === w.id && l.path === w.path && l.line + l.n === w.line) l.n++; else out.push({ at: i + 1, n: 1, ...w });
-      if (!about[w.id]) { const c = commit(w.id); about[w.id] = { ...short(c), older: parents(c).length > 0 }; }
-    }
-    return { runs: out, about };
+    return answer();
   }
   /*@@*/
 

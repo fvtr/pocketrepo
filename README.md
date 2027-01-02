@@ -101,10 +101,10 @@ The tests are in `tests/` and need only node, except the ones that start browser
 - `git clone ripgrep.html` without a second argument fails, because git wants to call the folder `ripgrep.html` too.
 - No issues, pull requests or releases. They aren't in git.
 - Files in Git LFS are only pointers in the repository, so they are only pointers here. Submodules are a name and a commit.
-- The whole file is in memory while it's open. 40 MB is fine. 200 MB opened too, in Safari's engine after 2 s, in Firefox
-  after 5 and in Chrome after 16. I haven't tried more.
+- The whole file is in memory while it's open. 40 MB is fine. 200 MB opened too, in Safari's engine after 1.5 s, in Firefox
+  after 3 and in Chrome after 4. I haven't tried more.
 - Blame on a file with thousands of versions takes a while. The worst one I found (`source/script2.cpp` in AutoHotkey,
-  over 3,000 versions) took about 20 seconds.
+  over 3,000 versions) takes about 4 seconds in Chrome. Lines are shown as they're found, the first almost at once.
 - Mail programs and chat apps that "clean" html break it. Zip it for those.
 - A branch with `-->` in its name is left out, and the program says so.
 - Search stops at 1,000 lines, and says so.
@@ -118,6 +118,11 @@ The tests are in `tests/` and need only node, except the ones that start browser
   a page reads itself from the disk.
 - [stagit](https://codemadness.org/stagit.html) writes a folder of static pages for a repository.
 - [rendergit](https://github.com/karpathy/rendergit) puts the current files of a repository on one page, without history.
+
+## thanks
+
+mmillenaa and lywedo, for the ideas behind faster blame and a faster start in Chrome, in
+[this discussion](https://github.com/orgs/community/discussions/217074).
 
 ## licence
 

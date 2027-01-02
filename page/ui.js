@@ -225,11 +225,23 @@
     });
     el.blame = async () => {
       const col = h('div', { class: 'who' }, h('span', { class: 'soft', css: { padding: '0 10px' } }, 'reading history\u2026')); el.insertBefore(col, ch);
-      const b = await c.wait('blame', { rev, path }, s => { if (c.live() && col.firstChild) col.firstChild.textContent = big(s.looked) + ' commits read, ' + big(s.left) + ' lines to go'; });
-      if (!c.live()) return;
+      /* lines get their commit as the history is read, newest first, so they are shown on the way */
+      let shown = 0;
+      const b = await c.wait('blame', { rev, path }, s => {
+        if (!c.live()) return;
+        if (!s.runs.length) col.firstChild.textContent = big(s.looked) + ' commits read, ' + big(s.left) + ' lines to go';
+        else if (performance.now() - shown > 400) {
+          shown = performance.now();
+          paint(s, s.runs[0].at > 1 ? h('span', { class: 'soft', css: { padding: '0 10px' } }, big(s.left) + ' lines to go') : null);
+        }
+      });
+      if (c.live()) paint(b);
+    };
+    function paint(b, note) {
+      const col = el.querySelector('.who');
       const ts = Object.values(b.about).map(x => x.time), lo = Math.min(...ts), hi = Math.max(...ts);
       const merged = []; for (const x of b.runs) { const p = merged[merged.length - 1]; if (p && p.id === x.id) p.n += x.n; else merged.push({ ...x }); }
-      col.replaceChildren(...merged.map(x => { const a = b.about[x.id], hot = hi > lo ? (a.time - lo) / (hi - lo) : 1; return h('div', { css: { top: (x.at - 1) * lh + 'px', '--n': x.n, '--heat': 'color-mix(in srgb,var(--mark) ' + Math.round(8 + hot * 92) + '%,var(--line))' } }, h('a', { class: 't', href: make(x.id, '', 'commit'), title: t(a.title) + '\n' + t(a.author.name) + ', ' + when(a.author) }, t(a.title)), h('a', { class: 'w', href: make(x.id, '', 'commit') }, ago(a.time).replace(' ago', '')), a.older ? h('button', { class: 'b', title: 'blame as it was before this commit', 'aria-label': 'blame before this commit', on: { click: async () => { const o = await ask('before', { id: x.id, path: x.path, line: x.line }); if (o) go(make(sid(o.rev), o.path, 'blame', o.line)); else say('the file starts with this commit'); } } }, '\u21a4') : null); }));
+      col.replaceChildren(...(note ? [note] : []), ...merged.map(x => { const a = b.about[x.id], hot = hi > lo ? (a.time - lo) / (hi - lo) : 1; return h('div', { css: { top: (x.at - 1) * lh + 'px', '--n': x.n, '--heat': 'color-mix(in srgb,var(--mark) ' + Math.round(8 + hot * 92) + '%,var(--line))' } }, h('a', { class: 't', href: make(x.id, '', 'commit'), title: t(a.title) + '\n' + t(a.author.name) + ', ' + when(a.author) }, t(a.title)), h('a', { class: 'w', href: make(x.id, '', 'commit') }, ago(a.time).replace(' ago', '')), a.older ? h('button', { class: 'b', title: 'blame as it was before this commit', 'aria-label': 'blame before this commit', on: { click: async () => { const o = await ask('before', { id: x.id, path: x.path, line: x.line }); if (o) go(make(sid(o.rev), o.path, 'blame', o.line)); else say('the file starts with this commit'); } } }, '\u21a4') : null); }));
       col.style.minHeight = f.lines * lh + 'px';
     };
     return el;
@@ -490,12 +502,19 @@
   });
 
   /* ---- reading ourselves ---- */
-  const TAG = 'plain' + 'text';
+  const TAG = 'plain' + 'text', texts = [];
+  /* chrome gets slow when one piece of text grows to hundreds of megabytes, so the text is taken out of the page
+     while it is still coming in */
+  const take = () => { const el = doc.querySelector(TAG); while (el && el.firstChild) { texts.push(el.firstChild.data || ''); el.firstChild.remove(); } };
+  const taking = new MutationObserver(take);
+  taking.observe(doc, { childList: true, subtree: true });
   async function region() {
     if (doc.readyState === 'loading') await new Promise(f => doc.addEventListener('DOMContentLoaded', f));
-    const el = doc.querySelector(TAG), texts = el ? [...el.childNodes].map(n => n.data || '') : []; if (el) el.remove();
-    const c = (texts[0] || '').charCodeAt(2);
-    if (c === 0x20ac || c === 0x80) return [restoreText(texts), 0];
+    take(); taking.disconnect();
+    const el = doc.querySelector(TAG); if (el) el.remove();
+    let head = ''; for (let i = 0; head.length < 3 && i < texts.length; i++) head += texts[i].slice(0, 3);
+    const c = head.charCodeAt(2);
+    if (c === 0x20ac || c === 0x80) { const out = restoreText(texts); texts.length = 0; return [out, 0]; }
     /* served as utf-8: the text is no use, get the bytes */
     const b = new Uint8Array(await (await fetch(location.href)).arrayBuffer()); return [restoreBytes(b), b.length];
   }
