@@ -121,4 +121,4 @@ The tests are in `tests/` and need only node, except the ones that start browser
 
 ## licence
 
-MIT. Every commit was written with Claude, which is named in each.
+MIT.
